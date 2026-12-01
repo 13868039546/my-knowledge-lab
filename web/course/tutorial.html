@@ -1,0 +1,638 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>用 Python 从零实现知识表达实验</title><link rel="stylesheet" href="learn.css"><style>
+body{font:15px/1.7 "Microsoft YaHei",system-ui;color:#18213a;background:#f7f8fc;margin:0}
+.top{padding:14px 42px;background:#fff;border-bottom:1px solid #e4e8f3}
+.top a{color:#4a5570;text-decoration:none;margin-right:20px}.brand{font-weight:700;color:#6247e8}
+.book-shell{display:flex;gap:30px;max-width:1320px;margin:24px auto;padding:0 24px}
+.book-nav{min-width:190px;font-size:13px;color:#68728a}.book-nav a{display:block;padding:5px 0;color:#68728a;text-decoration:none}
+.book{flex:1;background:#fff;border:1px solid #e4e8f3;border-radius:14px;padding:28px 34px;min-width:0}
+h1{font-size:28px}h2{margin-top:34px;color:#2c3550;border-bottom:1px solid #eef0f6;padding-bottom:8px}
+h3{color:#4c35d8}pre{background:#f4f5fb;border:1px solid #e4e8f3;border-radius:10px;padding:14px;overflow:auto;font-size:12px;line-height:1.55}
+code{font-family:Consolas,"Courier New",monospace}table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{border:1px solid #e4e8f3;padding:6px 9px;text-align:left}section{margin-bottom:26px}
+.card,.concept{background:#f8f9fd;border:1px solid #e4e8f3;border-radius:10px;padding:12px 16px}
+</style></head>
+<body><header class="top"><a class="brand" href="index.html"><span class="brand-icon">K</span> 知识表达实验室</a>
+<nav><a href="javascript.html">JavaScript 参考</a><a href="playground.html">交互工作台</a><a href="downloads/knowledge-lab.zip" download>下载完整项目 ↗</a></nav></header>
+<div class="book-shell"><aside class="book-nav"><b>Python 实现路线</b><a href="#example">一个病例 两种问题</a><a href="#overview">先建立两种方法的整体概念</a><a href="#data">先认识数据集</a><a href="#start">先体验完整 Demo</a><a href="#setup">读取病例并划分输入</a><a href="#cpt">用训练计数建立贝叶斯网络</a><a href="#inference">用变量消元算出后验</a><a href="#id3">计算信息增益并训练 ID3</a><a href="#rules">沿树预测并提取规则</a><a href="#report">评估并生成可视化报告</a></aside><main class="book">
+<h1>用 Python 从零实现知识表达实验</h1>
+<p class="lede">先用一个病例和一张计数表理解两种方法，再体验完整 Demo。随后用 Python 标准库，从空目录实现变量消元和 ID3，生成自己的实验报告。</p>
+<div class="chapter-links"><a href="#example">从一个病例开始 ↓</a><a class="secondary" href="downloads/knowledge-lab.zip" download>下载源码</a></div>
+<section id="example"><h2>一个病例 两种问题</h2>
+<p>假设拿到一条教学病例，症状栏只填了<strong>咳嗽＝是</strong>，其余情况还没问到。面对这条记录，可以问两个不同的问题：</p>
+<div class="concept">
+<div class="card"><h3>看到了咳嗽 可能性变了多少</h3><p>贝叶斯网络把变量的依赖关系和条件概率保存下来。用已有证据重新计算各类别的概率，得到一组排序。</p></div>
+<div class="card"><h3>模型接下来会看哪个字段</h3><p>决策树从历史病例中学出一套分支。沿着特征值逐个判断，最后得到一个类别和走过的路径。</p></div>
+</div>
+<p>“已知没有咳嗽”和“还没问过是否咳嗽”是两种输入。随着下面的实验做一遍，你会看到两种方法各自如何处理这一区别。</p>
+<details><summary>先猜一猜</summary><p>症状常见于某种病，看到该症状就意味着这种病一定最可能吗？要看这个病本来多常见，以及其他疾病也会不会出现这个症状。下面用 100 条记录算一遍。</p></details>
+</section><section id="overview"><h2>先建立两种方法的整体概念</h2>
+<p>用一份虚构的 100 条训练记录理解两种方法。表里的 A 和 B 是教学标签，每条记录只有一个标签。后续 Demo 会换成课程数据里的五种类别。</p>
+<div class="table-scroll"><table><caption>贯穿本章的手算例子</caption>
+<thead><tr><th>标签</th><th>咳嗽＝是</th><th>咳嗽＝否</th><th>合计</th></tr></thead>
+<tbody><tr><th>A</th><td>16</td><td>4</td><td>20</td></tr><tr><th>B</th><td>8</td><td>72</td><td>80</td></tr><tr><th>合计</th><td>24</td><td>76</td><td>100</td></tr></tbody></table></div>
+<h3>什么是贝叶斯网络推理</h3>
+<p><strong>贝叶斯网络</strong>是一种概率模型。它用有向无环图表示变量之间的直接依赖，并为每个节点保存一张条件概率表（CPT）。没有父节点的变量保存自身的概率。图与这些概率表一起定义了所有变量的联合分布。</p>
+<p><strong>贝叶斯网络推理</strong>是在图和概率表已知的前提下，固定观测证据，计算感兴趣变量的条件概率。例如已知咳嗽为“是”，查询疾病类别 <code>P(疾病 | 咳嗽＝是)</code>。确定依赖图和估计概率表属于建模，给新病例算后验属于推理。本实验预先设定图的结构，只从训练记录估计表里的概率。</p>
+<p>没看症状时，A 占 20/100，这个起点叫<strong>先验</strong>。知道咳嗽后，视野缩小到表的“是”这一列，24 条里 16 条是 A，所以 A 的<strong>后验</strong>是 16/24，约 66.7%。如果知道没有咳嗽，就看“否”列，A 的后验是 4/76，约 5.3%。</p>
+<p>实际项目用<strong>节点和有向边</strong>表示哪些变量直接依赖哪些变量，每个节点再配一张条件概率表。观测越多，直接在表里找完全相同的病例越难。我们会用图上的分解组合证据，遇到未知变量时把它可能的状态加起来。这就是后面要实现的变量消元。<a href="#bn-strategies">比较不同推理策略</a>。</p>
+<h3>什么是决策树</h3>
+<p><strong>决策树</strong>是一组按树形组织的判断规则。根节点是第一个问题，内部节点检查一个特征，分支对应检查结果，叶节点给出预测。训练决定在哪个节点问什么，预测只需从根走一条路径。这里的树预测离散的疾病类别，因此是分类树。</p>
+<p>先把 100 条记录放在根节点。问“是否咳嗽”后，“是”组里 A 多，“否”组里 B 多。一个有用的问题能把原本混在一起的标签分得更清楚。本实验的 ID3 用<strong>信息增益</strong>衡量这种改善，并在每个分支上继续挑问题。还可以用 C4.5 的信息增益率或分类 CART 的基尼指数来评价候选分裂。<a href="#tree-strategies">比较三种分裂准则</a>。</p>
+<p>如果只保留这一层，“是”分支预测 A，并可写成规则 <code>IF 咳嗽＝是 THEN A</code>。但这条规则只覆盖 24 条训练记录，里面仍有 8 条是 B。走到某个叶节点代表模型作出了分类，不代表所有走到这里的病例都属于同一类。</p>
+<div class="table-scroll"><table><thead><tr><th></th><th>贝叶斯网络</th><th>决策树</th></tr></thead><tbody>
+<tr><th>从训练数据得到</th><td>各类别和证据的概率表</td><td>每个节点要问的特征及分支</td></tr>
+<tr><th>预测时看什么</th><td>各类别后验，以及证据如何影响结果</td><td>走过的判断条件、叶节点类别和样本数</td></tr>
+<tr><th>本实验遇到未知值</th><td>对未知变量的所有可能值求和</td><td>如果没有对应分支，就用当前节点的多数类别</td></tr>
+</tbody></table></div>
+<p>接下来先看正式数据，再运行完整 Demo。感受这两种输出后，再回到代码里实现刚才用到的概念。</p>
+</section><section id="data"><h2>先认识数据集</h2>
+<p>原版 <a href="https://github.com/mila-iqia/ddxplus">DDXPlus</a> 是用于症状识别与诊断研究的合成病例数据集，原始证据包含二元、类别与多选项。课堂使用仓库中的 <a href="data/ddxplus.js" download><code>data/ddxplus.js</code></a>，只保留五种疾病、16 个按位编码的症状与风险因素，以及年龄和性别。</p>
+<div class="table-scroll"><table><caption>本地文件的样本数</caption><thead><tr><th>疾病标签</th><th>训练集</th><th>测试集</th></tr></thead><tbody><tr><td>上呼吸道感染</td><td>800</td><td>200</td></tr><tr><td>支气管炎</td><td>800</td><td>200</td></tr><tr><td>肺炎</td><td>800</td><td>200</td></tr><tr><td>流感</td><td>800</td><td>200</td></tr><tr><td>过敏性鼻窦炎</td><td>800</td><td>200</td></tr><tr><th>合计</th><th>4000</th><th>1000</th></tr></tbody></table></div>
+<p>文件中有 <code>meta</code>、<code>features</code>、<code>diseases</code>、<code>train</code> 和 <code>test</code>。每条记录都是 <code>[年龄, 性别编码, 疾病索引, 证据位掩码]</code>。性别按本项目约定使用 0 表示女、1 表示男。疾病索引从 0 开始，对应 0 → 上呼吸道感染、1 → 支气管炎、2 → 肺炎、3 → 流感、4 → 过敏性鼻窦炎。</p>
+<div class="table-scroll"><table><caption>训练文件前 5 行与部分解码字段</caption><thead><tr><th>本地行号</th><th>文件原始行</th><th>年龄分组 / 性别</th><th>咳嗽</th><th>COPD 史</th><th>疾病标签</th></tr></thead><tbody><tr><td>train-0</td><td><code>[33, 1, 0, 20495]</code></td><td>18–39 / 男</td><td>1</td><td>0</td><td>上呼吸道感染</td></tr><tr><td>train-1</td><td><code>[47, 1, 3, 4834]</code></td><td>40–64 / 男</td><td>0</td><td>0</td><td>流感</td></tr><tr><td>train-2</td><td><code>[60, 1, 0, 16519]</code></td><td>40–64 / 男</td><td>1</td><td>0</td><td>上呼吸道感染</td></tr><tr><td>train-3</td><td><code>[46, 0, 4, 5]</code></td><td>40–64 / 女</td><td>1</td><td>0</td><td>过敏性鼻窦炎</td></tr><tr><td>train-4</td><td><code>[56, 1, 1, 13325]</code></td><td>40–64 / 男</td><td>1</td><td>1</td><td>支气管炎</td></tr></tbody></table></div>
+<p>以第一行为例，咳嗽是 <code>features[2]</code>，所以用 <code>(20495 &gt;&gt; 2) &amp; 1</code> 得到 1。0 是子集中的编码值。在推理实验中，想表达“不知道”时应从证据字典省略这个键。</p>
+<details><summary>展开第一条病例的完整解码结果</summary><div class="code-caption">data.py 解码后的记录</div><pre tabindex="0"><code>{
+  &quot;id&quot;: &quot;train-0&quot;,
+  &quot;x&quot;: {
+    &quot;E_181&quot;: 1,
+    &quot;E_97&quot;: 1,
+    &quot;E_201&quot;: 1,
+    &quot;E_77&quot;: 1,
+    &quot;E_66&quot;: 0,
+    &quot;E_94&quot;: 0,
+    &quot;E_50&quot;: 0,
+    &quot;E_144&quot;: 0,
+    &quot;E_161&quot;: 0,
+    &quot;E_88&quot;: 0,
+    &quot;E_219&quot;: 0,
+    &quot;E_214&quot;: 0,
+    &quot;E_79&quot;: 1,
+    &quot;E_123&quot;: 0,
+    &quot;E_222&quot;: 1,
+    &quot;E_41&quot;: 0,
+    &quot;age&quot;: &quot;18–39&quot;,
+    &quot;sex&quot;: &quot;男&quot;
+  },
+  &quot;label&quot;: &quot;urti&quot;
+}</code></pre></details>
+<details><summary>展开全部 16 个证据字段</summary><p><code>E_181</code> 鼻塞/流涕、<code>E_97</code> 咽痛、<code>E_201</code> 咳嗽、<code>E_77</code> 咳痰、<code>E_66</code> 呼吸困难、<code>E_94</code> 寒战、<code>E_50</code> 多汗、<code>E_144</code> 肌肉酸痛、<code>E_161</code> 食欲下降、<code>E_88</code> 乏力、<code>E_219</code> 夜间加重、<code>E_214</code> 喘鸣、<code>E_79</code> 吸烟、<code>E_123</code> COPD 史、<code>E_222</code> 二手烟、<code>E_41</code> 接触史</p></details>
+<p>文件元数据标注子集取自官方训练与测试划分。当前仓库没有原始患者 ID、抽样脚本或随机种子，本地行号只表示记录在文件中的位置。类别经过等量抽样，因此训练集类别比例不能用来估计真实发病率。</p>
+<div class="code-caption">用 Python 读前五条记录 · 在解压目录 knowledge-lab 打开 Python 交互终端后执行</div><pre tabindex="0"><code>import sys
+sys.path.insert(0, &quot;python-lab&quot;)
+from data import load_dataset
+
+train, test, features, labels = load_dataset()
+for row in train[:5]:
+    print(row[&quot;id&quot;], row[&quot;x&quot;][&quot;E_201&quot;], labels[row[&quot;label&quot;]])</code></pre></section><section id="start"><h2>先体验完整 Demo</h2>
+<p>在工作台选中一个病例，先看贝叶斯后验，再切到决策树查看预测路径。试着把某个已知答案改成“不知道”，观察后验排序有没有变化、树是否停在原节点。最后用 Python 的完整项目复现这两种输出。</p>
+<p><a class="step-link" href="playground.html">打开交互工作台 →</a></p>
+<p>准备 Python 3.9 或更新版本。下载完整项目包，解压后在终端进入 <code>knowledge-lab</code>，依次运行下面的命令。Windows 如果使用 Python Launcher，把 <code>python3</code> 换成 <code>py -3</code>。</p>
+<div class="code-caption">在项目根目录运行</div><pre tabindex="0"><code>python3 python-lab/run.py --case 156 --html report.html
+python3 python-lab/run.py --case 156 --hide E_123 --html missing.html
+python3 python-lab/run.py --case 156 --evaluate --html evaluation.html</code></pre>
+<p>双击打开生成的 HTML。第一份报告显示同一病例的贝叶斯后验和决策树路径。第二份隐藏 COPD 史（E_123），展开中间因子，查看贝叶斯网络怎么处理缺失证据，再看决策树停在哪一层。第三份比较整个测试集上的预剪枝和基线树。</p>
+<h3>看完 Demo 后 从空目录开始</h3>
+<p>新建 <code>my-knowledge-lab</code>。只从下载包复制 <code>data/ddxplus.js</code>，保留文件名和 <code>data/</code> 目录。新建 <code>python-lab/</code>，其中的 Python 文件由你按后续代码块逐个创建。</p>
+<div class="code-caption">完成后的项目结构</div><pre tabindex="0"><code>my-knowledge-lab/
+  data/
+    ddxplus.js
+  python-lab/
+    data.py
+    bayes.py
+    tree.py
+    run.py</code></pre>
+<p>保存文件后，把当前小节标为“检查”的代码单独保存到 <code>python-lab/check_step.py</code>。在 <code>my-knowledge-lab</code> 根目录执行下面的命令。每到新的检查点，就用新代码覆盖 <code>check_step.py</code> 再运行。每次命令都会启动新的 Python 进程，并重新读取刚保存的模块。</p>
+<div class="code-caption">运行当前小节的检查</div><pre tabindex="0"><code>python3 -B python-lab/check_step.py</code></pre>
+<p>检查通过后继续下一小节。各模块的代码块注明了应放入的文件。一个文件分好几段时，按顺序追加，段与段之间留一空行。</p></section><section id="setup"><h2>读取病例并划分输入</h2>
+<p>先把下面的完整代码存为 <code>python-lab/data.py</code>。</p>
+<p>一行原始样本包含年龄、性别、标签索引和症状位掩码。用 <code>(mask &gt;&gt; bit) &amp; 1</code> 取出对应症状，把连续年龄分成四段。每条病例里，<code>x</code> 是模型输入，<code>label</code> 用于训练或核对结果。</p>
+<p>4,000 条训练记录用于估计参数和学习树，1,000 条留出记录用于评估。子集复用已有数据，来源和追溯限制见<a href="#data">数据介绍</a>。Python 只用 <code>json.loads</code> 解析课程数据文件中的 JSON 文本。</p>
+<div class="code-caption">python-lab/data.py</div><pre tabindex="0"><code>&quot;&quot;&quot;读取课程子集，拆开特征 x 和标签 label。&quot;&quot;&quot;
+import json
+from pathlib import Path
+
+
+def age_group(age):
+    # ID3 在本实验按离散取值开分支。将连续年龄放入 4 个区间，
+    # 例如 18 岁进入“18–39”，40 岁进入“40–64”。
+    if age &lt; 18:
+        return &quot;未成年&quot;
+    if age &lt; 40:
+        return &quot;18–39&quot;
+    if age &lt; 65:
+        return &quot;40–64&quot;
+    return &quot;65+&quot;
+
+
+# 路径以当前文件为基准，因此从其他目录启动命令也能找到数据。
+# 返回训练病例、测试病例、证据名称映射和疾病名称映射。
+def load_dataset(path=Path(__file__).resolve().parents[1] / &quot;data&quot; / &quot;ddxplus.js&quot;):
+    # 课程文件是一段固定包装的 JSON。只解析 JSON，不执行脚本。
+    source = Path(path).read_text(encoding=&quot;utf-8&quot;)
+    _, found, payload = source.partition(&quot;window.DDXPLUS =&quot;)
+    if not found:
+        raise ValueError(&quot;未找到课程数据的 JSON 内容&quot;)
+    raw = json.loads(payload.strip().removesuffix(&quot;;&quot;))
+    features = {item[&quot;k&quot;]: item[&quot;n&quot;] for item in raw[&quot;features&quot;]}
+    labels = {item[&quot;k&quot;]: item[&quot;n&quot;] for item in raw[&quot;diseases&quot;]}
+
+    # 原始病例存的是疾病索引。字典保持原文件的插入顺序，
+    # 将键转成列表后，索引 0 就能查到第一个疾病代码。
+    label_keys = list(labels)
+
+    def decode_rows(split):
+        rows = []
+        for index, (age, sex, label_index, mask) in enumerate(raw[split]):
+            # 例如咳嗽排在第 2 位（从 0 开始）。右移 2 位后，
+            # 与 1 做按位与即可读取这一位。这里的 0 是文件中的编码值。
+            x = {key: (mask &gt;&gt; bit) &amp; 1 for bit, key in enumerate(features)}
+            x.update(age=age_group(age), sex=&quot;男&quot; if sex else &quot;女&quot;)
+            # x 是模型输入，label 用于训练或核对结果。分开保存，
+            # 预测时只传入 x，避免模型直接读到答案。id 只是本地行号。
+            rows.append({&quot;id&quot;: f&quot;{split}-{index}&quot;, &quot;x&quot;: x, &quot;label&quot;: label_keys[label_index]})
+        return rows
+
+    # 按文件已有的分组解码。读到测试集并不意味着用它来估计参数。
+    return decode_rows(&quot;train&quot;), decode_rows(&quot;test&quot;), features, labels</code></pre><div class="code-caption">检查 · 读出一条病例</div><pre tabindex="0"><code>from data import load_dataset
+train, test, features, labels = load_dataset()
+assert (len(train), len(test), len(features), len(labels)) == (4000, 1000, 16, 5)
+print(test[156])</code></pre></section><div id="bn-model"></div><section id="cpt"><h2>用训练计数建立贝叶斯网络</h2>
+<p>采用与浏览器版相同的模型：一个五值疾病类别节点指向 16 个二值观测。给定疾病后，模型假设各观测条件独立。每个 CPT 用元组作为键，先放父节点的赋值，再放当前节点的赋值。例如 <code>("pneu", 1)</code> 对应肺炎类别下症状为“是”的一行。</p>
+<h3>把表格计数翻译成概率</h3>
+<p>在 100 条记录的例子里，<code>P(咳嗽＝是 | A)</code> 是 16/20。竖线右边指定条件，所以分母是 A 的总数。这叫<strong>似然</strong>。反过来的 <code>P(A | 咳嗽＝是)</code> 是 16/24，分母是所有咳嗽的记录。两种方向回答的问题不同。</p>
+<p>贝叶斯公式把方向转过来。A 的未归一化权重是 <code>0.20 × (16/20) = 0.16</code>，B 的是 <code>0.80 × (8/80) = 0.08</code>。两项之和 <code>0.24</code> 是观察到咳嗽的概率。分别除以它，得到 A 为 2/3、B 为 1/3。</p>
+<p><strong>条件独立</strong>指固定疾病类别之后，知道一种症状的取值不会继续改变另一种症状的概率。本教学网络采用这个简化，便能按疾病把多个观测项的似然相乘。若同类病例中两种症状仍常一起出现，这样相乘可能给出过于集中的后验。图上的方向用来分解概率，也不能单凭这张图判断医学因果。</p>
+<p>新建 <code>python-lab/bayes.py</code>，依次写入下面的导入语句和训练函数。</p>
+<p>拉普拉斯平滑给每种取值加一个计数，避免训练中一次都没见过的症状让整个联合概率归零。对二值特征，P(是 | 疾病) = (阳性样本数 + α) / (该类样本数 + 2α)。</p>
+<div class="code-caption">bayes.py 顶部导入</div><pre tabindex="0"><code>from collections import Counter, defaultdict
+from functools import reduce</code></pre><div class="code-caption">python-lab/bayes.py</div><pre tabindex="0"><code># 只传训练集。每个节点保存父节点顺序、取值域和条件概率表。
+# 例如证据节点的一行 (pneu, 1) 表示肺炎类别下证据为“是”的概率。
+def estimate_network(rows, features, labels, alpha=1.0):
+    if not rows or not alpha &gt; 0:
+        raise ValueError(&quot;需要非空训练集和正的平滑系数&quot;)
+    # totals[d] 是疾病 d 的样本数，positive[d, s] 是其中证据 s 为 1 的样本数。
+    # Counter 对未出现的键返回 0，零次观测也可代入平滑公式。
+    totals = Counter(row[&quot;label&quot;] for row in rows)
+    positive = Counter(
+        (row[&quot;label&quot;], feature) for row in rows
+        for feature in features if row[&quot;x&quot;][feature] == 1
+    )
+    # 每个疾病类别加 alpha 个计数，分母因此加 alpha × 类别数。
+    # Disease 没有父节点，概率表的键只包含疾病本身。
+    prior = {
+        (label,): (totals[label] + alpha) / (len(rows) + alpha * len(labels))
+        for label in labels
+    }
+    # 键的顺序等于变量顺序：先父节点，再当前节点。
+    network = {&quot;Disease&quot;: {&quot;parents&quot;: (), &quot;domain&quot;: tuple(labels), &quot;cpt&quot;: prior}}
+    for feature in features:
+        cpt = {}
+        for label in labels:
+            # 对“是”和“否”各加 alpha 个计数，所以分母加 2×alpha。
+            # 两项概率分别是 p 和 1-p，同一疾病下的概率之和为 1。
+            p = (positive[label, feature] + alpha) / (totals[label] + 2 * alpha)
+            cpt[label, 0] = 1 - p
+            cpt[label, 1] = p
+        network[feature] = {&quot;parents&quot;: (&quot;Disease&quot;,), &quot;domain&quot;: (0, 1), &quot;cpt&quot;: cpt}
+    return network</code></pre><div class="code-caption">检查 · 同一个父值下的 CPT 和为 1</div><pre tabindex="0"><code>from bayes import estimate_network
+from data import load_dataset
+
+train, _, features, labels = load_dataset()
+bn = estimate_network(train, features, labels)
+table = bn[&quot;E_123&quot;][&quot;cpt&quot;]
+assert len(bn) == 17
+assert abs(table[&quot;pneu&quot;, 0] + table[&quot;pneu&quot;, 1] - 1) &lt; 1e-12</code></pre></section><div id="bn-factor"></div><div id="bn-infer"></div><section id="inference"><h2>用变量消元算出后验</h2>
+<h3 id="bn-strategies">贝叶斯网络有哪些推理策略</h3>
+<p>有了同一张图和同一组证据，就可以用不同算法回答同一个后验查询。选策略时要考虑能否接受近似结果，以及计算中间表或样本的代价。</p>
+<div class="table-scroll"><table><thead><tr><th>策略</th><th>怎么做</th><th>适用场景</th></tr></thead><tbody>
+<tr><th>枚举法 · 精确</th><td>分别取查询变量的每个值，枚举所有隐藏变量的赋值。把同一查询值的联合概率相加，最后归一化。</td><td>过程直接，适合小网络手算和校验。隐藏变量多时，组合数迅速增长。</td></tr>
+<tr><th>变量消元 · 精确</th><td>每次只合并涉及某个隐藏变量的因子，对该变量求和，再继续消去下一个。</td><td>本实验实现。与枚举得到相同的后验，但通常能减少重复计算。开销受消元顺序和最大中间因子影响。</td></tr>
+<tr><th>似然加权 · 近似</th><td>固定证据值，按网络采样其余变量。用证据在该样本父节点状态下的条件概率给样本加权，再统计查询值的加权比例。</td><td>精确推理代价太大时可尝试。有限采样有误差，少数样本权重占比过大时结果可能不稳定。</td></tr>
+</tbody></table></div>
+<p>拿前面的病例作对照。只观察到咳嗽为“是”时，枚举和变量消元都给出 A 为 16/24。似然加权可按 A/B 先验抽样，给 A 样本权重 0.8，给 B 样本权重 0.1，再看 A 占总权重的比例。样本有限时这个比例会波动。<a href="https://inst.eecs.berkeley.edu/~cs188/textbook/bayes-nets/summary.html">阅读推理与采样方法概览</a></p>
+<p>把下面两个实现代码块依次追加到 <code>bayes.py</code>，然后运行本节检查。</p>
+<p>因子由变量顺序和权重表组成。先用 <code>restrict</code> 保留符合证据的行，再把共享变量取值相同的行用 <code>multiply</code> 合并。最后用 <code>sum_out</code> 把隐藏变量两种取值的权重相加。观测“否”会固定变量为 0，未观测则让变量参与求和。</p>
+<div class="code-caption">python-lab/bayes.py</div><pre tabindex="0"><code>def restrict(scope, table, evidence):
+    &quot;&quot;&quot;固定证据列，保留符合证据的行。&quot;&quot;&quot;
+    # 因子用 (scope, table) 表示：scope 保存列名顺序，
+    # table 里的元组键按同样顺序保存各列取值。
+    fixed = [(i, evidence[key]) for i, key in enumerate(scope) if key in evidence]
+    remaining = [i for i, key in enumerate(scope) if key not in evidence]
+    # 若观测到咳嗽为 1，只保留该列为 1 的行，再移去这列。
+    # 若咳嗽未观测，这列就留在因子里等待求和。
+    return tuple(scope[i] for i in remaining), {
+        tuple(values[i] for i in remaining): p
+        for values, p in table.items()
+        if all(values[i] == value for i, value in fixed)
+    }
+
+
+def multiply(left, right):
+    &quot;&quot;&quot;连接共享变量取值相同的行，再把权重相乘。&quot;&quot;&quot;
+    scope_a, table_a = left
+    scope_b, table_b = right
+    # 共享变量可能出现在两张表的不同列，用成对下标对齐。
+    # 合成后的列先放左表全部变量，再放右表独有的变量。
+    common = [(i, scope_b.index(key)) for i, key in enumerate(scope_a) if key in scope_b]
+    extra = [i for i, key in enumerate(scope_b) if key not in scope_a]
+    scope = scope_a + tuple(scope_b[i] for i in extra)
+    table = {}
+    # 只有两行对共享变量的赋值完全一致，才合并并相乘。
+    # 两表没有共享变量时，左右各行可任意组合。
+    for a, pa in table_a.items():
+        for b, pb in table_b.items():
+            if all(a[i] == b[j] for i, j in common):
+                table[a + tuple(b[i] for i in extra)] = pa * pb
+    return scope, table
+
+
+def sum_out(factor, variable):
+    &quot;&quot;&quot;合并去掉该变量后取值相同的行。&quot;&quot;&quot;
+    scope, table = factor
+    index = scope.index(variable)
+    result = defaultdict(float)
+    # 移去咳嗽列后，(肺炎, 0) 和 (肺炎, 1) 都变成 (肺炎,)。
+    # 把它们的权重加到同一个键上，这一步就是边缘化。
+    for values, p in table.items():
+        result[values[:index] + values[index + 1:]] += p
+    return scope[:index] + scope[index + 1:], dict(result)</code></pre>
+<details><summary>手算一次消元</summary><p>假设 100 条记录例子中没有观察咳嗽。对 A，把咳嗽为“是”和“否”的联合权重加起来，得到 <code>0.16 + 0.04 = 0.20</code>。B 同理是 <code>0.08 + 0.72 = 0.80</code>。求和后咳嗽这一列消失，预测回到先验。若已经确认无咳嗽，则只保留“否”列，再归一化为 <code>0.04 / (0.04 + 0.72)</code>。</p></details>
+<p>对每个隐藏变量，只取包含它的因子做乘法与求和，把新因子放回。剩下的因子相乘后，对查询变量的权重归一化。函数同时返回消元记录，可展开检查每一步输入范围、相乘行数和求和结果。</p>
+<div class="code-caption">python-lab/bayes.py</div><pre tabindex="0"><code># evidence 用字典提供已知证据，例如 E_201=1、E_123=0。
+# 未知证据直接省略。返回排序后的后验、归一化分母和消元记录。
+def infer(network, query, evidence, order=None):
+    if query not in network or query in evidence:
+        raise ValueError(&quot;查询变量必须存在且未被观测&quot;)
+    for key, value in evidence.items():
+        if key not in network or value not in network[key][&quot;domain&quot;]:
+            raise ValueError(f&quot;非法证据：{key}={value}&quot;)
+    # 查询变量要保留，证据变量已经固定，其余变量才被消元。
+    # 消元顺序必须恰好包含所有隐藏变量各一次。
+    hidden = [key for key in network if key != query and key not in evidence]
+    order = hidden if order is None else list(order)
+    if len(order) != len(hidden) or set(order) != set(hidden):
+        raise ValueError(&quot;消元顺序须恰好包含全部隐藏变量&quot;)
+
+    # 把各 CPT 转为已代入证据的因子。父节点在前，当前节点在最后。
+    factors = [
+        restrict(node[&quot;parents&quot;] + (key,), node[&quot;cpt&quot;], evidence)
+        for key, node in network.items()
+    ]
+    trace = []
+    for variable in order:
+        # 只相乘包含当前隐藏变量的因子。其他因子不依赖它，
+        # 可以留待后续步骤，避免先展开整张联合概率表。
+        bucket = [factor for factor in factors if variable in factor[0]]
+        product = reduce(multiply, bucket)
+        scope, table = sum_out(product, variable)
+        # 保留输入范围、相乘行数和消元后的表，供实验报告逐步展开。
+        # 将元组键改为逐行表示，便于写入 JSON。
+        trace.append({
+            &quot;variable&quot;: variable, &quot;input_scopes&quot;: [factor[0] for factor in bucket],
+            &quot;product_rows&quot;: len(product[1]), &quot;result_scope&quot;: scope,
+            &quot;result&quot;: [{&quot;values&quot;: values, &quot;weight&quot;: p} for values, p in table.items()],
+        })
+        # 移走用过的因子，将求和结果放回集合，供接下来的消元使用。
+        factors = [factor for factor in factors if variable not in factor[0]]
+        factors.append((scope, table))
+
+    _, final = reduce(multiply, factors)
+    # 相乘后只剩查询变量。每行是 P(查询取值, 证据)，
+    # 求和得到 P(证据)，再让每行除以它，得到条件后验。
+    normalizer = sum(final.values())
+    if normalizer &lt;= 0:
+        raise ValueError(&quot;证据联合概率为零，后验无定义&quot;)
+    posterior = [(value, final.get((value,), 0) / normalizer) for value in network[query][&quot;domain&quot;]]
+    return sorted(posterior, key=lambda item: -item[1]), normalizer, trace</code></pre><div class="code-caption">检查 · 两项证据、十四项隐藏变量</div><pre tabindex="0"><code>from bayes import estimate_network, infer
+from data import load_dataset
+
+train, _, features, labels = load_dataset()
+bn = estimate_network(train, features, labels)
+posterior, z, trace = infer(bn, &quot;Disease&quot;, {&quot;E_201&quot;: 1, &quot;E_123&quot;: 0})
+assert abs(sum(p for _, p in posterior) - 1) &lt; 1e-12
+assert len(trace) == 14
+print(posterior, trace[0])</code></pre>
+<p>此推理函数也支持手写的其他离散网络。改变合法消元顺序，后验应相同，中间因子大小可能不同。本章训练出的星形模型计算较轻，一般网络的中间因子仍可能随变量数指数增长。</p></section><div id="dt-entropy"></div><div id="dt-build"></div><section id="id3"><h2>计算信息增益并训练 ID3</h2>
+<h3 id="tree-strategies">ID3、C4.5 和 CART 怎样选择分裂</h3>
+<p>三种算法都会在当前节点比较候选问题。区别在于<strong>允许怎样分组</strong>，以及<strong>用什么指标评分</strong>。例如按“是否咳嗽”分成两组，三种算法都能评价这个分裂。若问题改为年龄，经典 ID3 会先使用离散年龄段，C4.5 和 CART 也可尝试“年龄 ≤ 40？”这样的阈值。</p>
+<div class="table-scroll"><table><thead><tr><th>策略</th><th>评分依据</th><th>分支特点</th></tr></thead><tbody>
+<tr><th>ID3 · 信息增益</th><td>分裂前标签熵减去分裂后的加权标签熵，选下降最多的候选。取值很多的字段可能凭细分拿到高分，例如几乎每条都不同的病例编号。</td><td>离散特征可按值走多条分支。本实验先把年龄分箱，再按这个准则建树。</td></tr>
+<tr><th>C4.5 · 信息增益率</th><td>用信息增益除以分支分布的熵。分母衡量分组本身带来的信息，能缓解按高基数特征过度细分的问题。C4.5 会先用信息增益筛掉低于平均增益的候选，再比较增益率。</td><td>离散特征可多路分裂，连续变量可按阈值分成两支。<a href="https://arxiv.org/abs/cs/9603103">Quinlan 对 C4.5 的说明</a></td></tr>
+<tr><th>CART · 基尼指数</th><td>分类 CART 常用基尼不纯度 <code>G = 1 − ∑ p²</code>。比较分裂后的加权不纯度，选下降最多的候选。纯节点的基尼不纯度为 0。</td><td>每次分成两支。连续变量可试阈值，类别值可试划为两组。CART 也支持回归，回归使用对应的误差准则。<a href="https://www.routledge.com/Classification-and-Regression-Trees/Breiman-Friedman-Stone-Olshen/p/book/9780412048418/">CART 原著</a></td></tr>
+</tbody></table></div>
+<details><summary>三种指标给同一次“咳嗽”分裂打多少分</summary>
+<ul><li><strong>ID3</strong>。标签熵从约 0.722 降到 0.446，信息增益约为 <strong>0.275 bit</strong>。</li>
+<li><strong>C4.5</strong>。分支比例为 24/100 和 76/100，分支分布的熵约 0.795 bit。信息增益率约为 <strong>0.346</strong>。</li>
+<li><strong>CART</strong>。根节点基尼不纯度为 0.320，分裂后加权值约 0.182，下降约 <strong>0.138</strong>。</li></ul>
+<p>这些分数各有自己的尺度。要判断哪个问题更合适，应在同一种准则下比较“咳嗽”和其他候选问题。</p></details>
+<p>下面只实现 ID3，并加入本实验的深度与最小叶样本数限制。增益率评分与 CART 二叉分裂可以在理解 ID3 后做对照扩展。</p>
+<p>新建 <code>python-lab/tree.py</code>，依次写入导入语句、分裂评分和建树函数。</p>
+<p><strong>信息熵</strong>衡量标签混杂程度。用 <code>H = −∑ p × log₂(p)</code> 计算，其中 p 是某类在当前节点的占比。二分类各占一半时熵为 1 bit，全属于同一类时熵为 0。没出现的类贡献按 0 计算。</p>
+<p>分裂前的熵减去分裂后的<strong>加权平均熵</strong>，就是信息增益。大分支代表更多记录，所以它在平均值里占更大权重。ID3 在每个节点重新计算候选特征的增益，挑可用分裂中增益最高的那个。</p>
+<details><summary>拿同一张 100 条记录的表算信息增益</summary><p>根节点占比为 0.20 和 0.80，熵约 0.722。“是”组有 24 条，熵约 0.918。“否”组有 76 条，熵约 0.297。分裂后加权熵约为 <code>0.24 × 0.918 + 0.76 × 0.297 = 0.446</code>，所以信息增益约 0.275 bit。虽然“是”组自身更混杂，但记录更多的“否”组变得更纯，整体不确定性仍降低。</p></details>
+<div class="code-caption">tree.py 顶部导入</div><pre tabindex="0"><code>from collections import Counter, defaultdict
+from math import log2</code></pre><div class="code-caption">python-lab/tree.py</div><pre tabindex="0"><code>def entropy(rows):
+    counts = Counter(row[&quot;label&quot;] for row in rows)
+    # 只遍历出现过的类别，因此不会计算 log₂(0)。
+    # 若样本都属于同一类别，p=1，熵为 0，表示节点已经纯净。
+    proportions = (count / len(rows) for count in counts.values())
+    return -sum(p * log2(p) for p in proportions)
+
+
+def score_split(rows, feature):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row[&quot;x&quot;][feature]].append(row)
+    # 分裂后的各组不能简单平均。先用该组样本占比给熵加权，
+    # 再用原熵减掉加权熵，得到分裂减少的不确定性。
+    remaining = sum(len(group) / len(rows) * entropy(group) for group in groups.values())
+    return entropy(rows) - remaining, dict(groups)</code></pre>
+<p>逐层递归时，把已用的特征从该路径的候选集合移除。达到深度限制、节点纯净或没有合格的正增益分裂时停止。预剪枝要求每个子集都达到最小叶样本数，否则跳过该分裂。</p>
+<p>例如把最小叶样本数设为 30，例子里的“咳嗽”分裂会被拒绝，因为“是”分支只有 24 条。这个门槛减少模型根据极少数病例形成规则的机会。限制太强也会漏掉有用的分裂，因此要比较树规模和留出集效果。</p>
+<div class="code-caption">python-lab/tree.py</div><pre tabindex="0"><code># 根节点的深度是 0。max_depth=None 表示不设深度上限。
+# min_leaf 是每个候选子集都必须满足的训练样本数门槛。
+def build_tree(rows, features, max_depth=4, min_leaf=8):
+    if not rows or min_leaf &lt; 1 or (max_depth is not None and max_depth &lt; 0):
+        raise ValueError(&quot;检查训练集、深度和最小叶样本数&quot;)
+
+    def grow(subset, available, depth):
+        counts = Counter(row[&quot;label&quot;] for row in subset)
+        # 内部节点也存多数类，碰到未知值时就用它回退。
+        # 计数取负可用 min 找到最多的类别；同票时按疾病代码排序。
+        label = min(counts, key=lambda key: (-counts[key], key))
+        node = {&quot;label&quot;: label, &quot;counts&quot;: dict(counts), &quot;n&quot;: len(subset)}
+        # 标签已经纯净，或继续分裂会超过深度上限时，将当前节点当作叶子。
+        if len(counts) == 1 or (max_depth is not None and depth &gt;= max_depth):
+            return node
+        # 只接受实际划出两个或更多子集、所有子集达到 min_leaf 的分裂。
+        # 很小的正增益可能来自浮点误差，因此用 1e-9 作阈值。
+        best_gain = 1e-9
+        best = None
+        for feature in available:
+            gain, groups = score_split(subset, feature)
+            if len(groups) &gt; 1 and min(map(len, groups.values())) &gt;= min_leaf and gain &gt; best_gain:
+                best_gain = gain
+                best = feature, groups
+        if best is None:
+            return node
+        feature, groups = best
+        # 离散特征一旦在当前路径用过，沿该路径的取值就已经确定。
+        # 移除它后，在每个子集里重新评估剩余特征。
+        remaining = [key for key in available if key != feature]
+        node.update(
+            feature=feature, gain=best_gain,
+            children={value: grow(group, remaining, depth + 1) for value, group in groups.items()},
+        )
+        return node
+
+    return grow(rows, list(features), 0)</code></pre><div class="code-caption">检查 · 根节点特征 E_123，信息增益约 0.577</div><pre tabindex="0"><code>from data import load_dataset
+from tree import entropy, build_tree
+
+train, _, features, _ = load_dataset()
+assert entropy([train[0]]) == 0
+tree = build_tree(train, [*features, &quot;age&quot;, &quot;sex&quot;], max_depth=4, min_leaf=8)
+print(tree[&quot;feature&quot;], tree[&quot;gain&quot;])</code></pre></section><div id="dt-predict"></div><section id="rules"><h2>沿树预测并提取规则</h2>
+<p>把预测、规则提取和规模统计函数一起追加到 <code>tree.py</code>。</p>
+<p>预测时读取当前节点的特征，按取值选择子节点。缺失或未见取值时，停在当前节点并返回该节点多数类。路径记录是否发生回退。规则表遍历全部叶节点，写出条件、类别、覆盖样本数及叶内多数类比例。</p>
+<p>例如玩具树的“咳嗽＝是”规则覆盖 24 条训练记录，叶内多数类比例是 16/24。这恰好和前面用同一张计数表算出的后验相同。实际项目的树会经过多个分裂，使用的特征也可能不同，叶内比例和贝叶斯后验不必一致。</p>
+<div class="code-caption">python-lab/tree.py</div><pre tabindex="0"><code>def predict(node, evidence):
+    path = []
+    # 只有内部节点有 children。到达叶子时停止并返回它的多数类。
+    while &quot;children&quot; in node:
+        feature = node[&quot;feature&quot;]
+        value = evidence.get(feature)
+        child = node[&quot;children&quot;].get(value)
+        # 缺失特征的 get 返回 None，训练中没见过的取值也没有子分支。
+        # 把停止位置记在路径里，再回退到当前节点的多数类。
+        path.append({&quot;feature&quot;: feature, &quot;value&quot;: value, &quot;fallback&quot;: child is None})
+        if child is None:
+            break
+        node = child
+    return {
+        &quot;label&quot;: node[&quot;label&quot;], &quot;path&quot;: path, &quot;counts&quot;: node[&quot;counts&quot;],
+        &quot;n&quot;: node[&quot;n&quot;], &quot;confidence&quot;: node[&quot;counts&quot;][node[&quot;label&quot;]] / node[&quot;n&quot;],
+        &quot;fallback&quot;: bool(path and path[-1][&quot;fallback&quot;]),
+    }
+
+
+# 每到一个叶子就输出一条规则。沿边追加 (特征, 取值)，
+# 用新元组保存条件，避免一个分支的路径污染另一个分支。
+def rules(node, conditions=()):
+    if &quot;children&quot; not in node:
+        return [{
+            &quot;conditions&quot;: conditions, &quot;label&quot;: node[&quot;label&quot;], &quot;n&quot;: node[&quot;n&quot;],
+            # 规则置信度是到达该叶的训练样本中多数类的比例。
+            &quot;confidence&quot;: node[&quot;counts&quot;][node[&quot;label&quot;]] / node[&quot;n&quot;],
+        }]
+    return [
+        rule for value, child in node[&quot;children&quot;].items()
+        for rule in rules(child, conditions + ((node[&quot;feature&quot;], value),))
+    ]
+
+
+def tree_size(node):
+    if &quot;children&quot; not in node:
+        return {&quot;nodes&quot;: 1, &quot;leaves&quot;: 1, &quot;depth&quot;: 0}
+    # 每棵子树独立统计；深度取最长子路径，再加从当前节点向下的这条边。
+    children = [tree_size(child) for child in node[&quot;children&quot;].values()]
+    return {
+        &quot;nodes&quot;: 1 + sum(child[&quot;nodes&quot;] for child in children),
+        &quot;leaves&quot;: sum(child[&quot;leaves&quot;] for child in children),
+        &quot;depth&quot;: 1 + max(child[&quot;depth&quot;] for child in children),
+    }</code></pre><div class="code-caption">检查 · 规则覆盖训练集，默认树有 17 个节点、9 个叶</div><pre tabindex="0"><code>from data import load_dataset
+from tree import build_tree, predict, rules, tree_size
+
+train, test, features, _ = load_dataset()
+tree = build_tree(train, [*features, &quot;age&quot;, &quot;sex&quot;], max_depth=4, min_leaf=8)
+assert sum(rule[&quot;n&quot;] for rule in rules(tree)) == len(train)
+assert predict(tree, {})[&quot;fallback&quot;]
+print(predict(tree, test[156][&quot;x&quot;]))
+print(tree_size(tree))</code></pre></section><div id="evaluate"></div><div id="interface"></div><section id="report"><h2>评估并生成可视化报告</h2>
+<p>评估函数统计每对真实、预测标签出现了几次。矩阵的行是真实类别，列是预测类别。对角线之和除以测试集大小就是准确率。整集评估使用原始留出特征，<code>--hide</code> 只改变当前展示的病例。</p>
+<div class="code-caption">python-lab/run.py</div><pre tabindex="0"><code>def evaluate(rows, labels, classifier):
+    # 分类器只收到 x。真实标签留在评估函数中，用于统计 (真实类, 预测类)。
+    pairs = Counter((row[&quot;label&quot;], classifier(row[&quot;x&quot;])) for row in rows)
+    # 行是真实类别，列是预测类别。两轴类别顺序一致，
+    # 因此预测正确的次数都在对角线上。
+    matrix = [[pairs[actual, predicted] for predicted in labels] for actual in labels]
+    correct = sum(matrix[i][i] for i in range(len(labels)))
+    return {&quot;accuracy&quot;: correct / len(rows), &quot;matrix&quot;: matrix}</code></pre>
+<p>完整的 <code>run.py</code> 把结果输出为 JSON，也可以生成包含概率条、路径、折叠规则和混淆矩阵的 HTML。新建 <code>python-lab/run.py</code>，将下面的完整代码保存进去。上面的评估函数已包含在完整代码中。</p>
+<div class="code-caption">python-lab/run.py</div><pre tabindex="0"><code>&quot;&quot;&quot;训练两种模型，运行一份病例，并可生成浏览器报告。&quot;&quot;&quot;
+import argparse
+import json
+from collections import Counter
+from html import escape
+from pathlib import Path
+
+from bayes import estimate_network, infer
+from data import load_dataset
+from tree import build_tree, predict, rules, tree_size
+
+NOTICE = &quot;仅用于教学，不构成医疗建议或临床决策依据。&quot;
+
+
+# STEP evaluation
+def evaluate(rows, labels, classifier):
+    # 分类器只收到 x。真实标签留在评估函数中，用于统计 (真实类, 预测类)。
+    pairs = Counter((row[&quot;label&quot;], classifier(row[&quot;x&quot;])) for row in rows)
+    # 行是真实类别，列是预测类别。两轴类别顺序一致，
+    # 因此预测正确的次数都在对角线上。
+    matrix = [[pairs[actual, predicted] for predicted in labels] for actual in labels]
+    correct = sum(matrix[i][i] for i in range(len(labels)))
+    return {&quot;accuracy&quot;: correct / len(rows), &quot;matrix&quot;: matrix}
+
+
+# STEP display
+# 把 1、0、None 翻成“是、否、不知道”，其他值直接显示。
+def label_value(value):
+    return {1: &quot;是&quot;, 0: &quot;否&quot;, None: &quot;不知道&quot;}.get(value, str(value))
+
+
+# 只把已有结果写成 HTML。页面展开和折叠由浏览器原生组件处理。
+def render_report(result, features, labels):
+    # 用 escape 转义特殊字符，让特征名称按普通文本显示。
+    def feature_name(key):
+        return escape(features.get(key, key))
+
+    # 一条规则的条件用 AND 连接。根节点直接是叶子时，没有路径条件，写作 TRUE。
+    def rule_text(rule):
+        conditions = &quot; AND &quot;.join(
+            feature_name(key) + &quot; = &quot; + escape(label_value(value))
+            for key, value in rule[&quot;conditions&quot;]
+        )
+        return f&#x27;IF {conditions or &quot;TRUE&quot;} THEN {escape(labels[rule[&quot;label&quot;]])}&#x27;
+
+    def matrix_table(matrix):
+        headings = &quot;&quot;.join(f&quot;&lt;th&gt;{escape(name)}&lt;/th&gt;&quot; for name in labels.values())
+        rows = &quot;&quot;.join(
+            f&quot;&lt;tr&gt;&lt;th&gt;{escape(labels[key])}&lt;/th&gt;&quot;
+            + &quot;&quot;.join(f&quot;&lt;td&gt;{value}&lt;/td&gt;&quot; for value in row) + &quot;&lt;/tr&gt;&quot;
+            for key, row in zip(labels, matrix)
+        )
+        return f&quot;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;真实 / 预测&lt;/th&gt;{headings}&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;{rows}&lt;/tbody&gt;&lt;/table&gt;&quot;
+
+    # meter 使用 0–1 的概率，旁边同时写出百分比，便于对照长条与数值。
+    bars = &quot;&quot;.join(
+        f&#x27;&lt;p&gt;{escape(labels[key])} · {probability:.2%}&#x27;
+        f&#x27;&lt;meter min=&quot;0&quot; max=&quot;1&quot; value=&quot;{probability}&quot;&gt;{probability:.2%}&lt;/meter&gt;&lt;/p&gt;&#x27;
+        for key, probability in result[&quot;posterior&quot;]
+    )
+    # path 是这条病例的判定过程；下方的 rules 来自训练好的全部叶子。
+    path = &quot;&quot;.join(
+        f&#x27;&lt;li&gt;{feature_name(step[&quot;feature&quot;])} = {escape(label_value(step[&quot;value&quot;]))}&#x27;
+        + (&quot;（回退到当前节点多数类别）&quot; if step[&quot;fallback&quot;] else &quot;&quot;) + &quot;&lt;/li&gt;&quot;
+        for step in result[&quot;prediction&quot;][&quot;path&quot;]
+    )
+    prediction = result[&quot;prediction&quot;]
+    distribution = &quot;、&quot;.join(f&quot;{escape(labels[key])} {count} 条&quot; for key, count in prediction[&quot;counts&quot;].items())
+    rule_list = &quot;&quot;.join(
+        f&#x27;&lt;li&gt;{rule_text(rule)}（覆盖 {rule[&quot;n&quot;]} 条，置信度 {rule[&quot;confidence&quot;]:.2%}）&lt;/li&gt;&#x27;
+        for rule in result[&quot;rules&quot;]
+    )
+    evidence = &quot;、&quot;.join(f&quot;{feature_name(key)} = {escape(label_value(value))}&quot; for key, value in result[&quot;evidence&quot;].items())
+    trace = escape(json.dumps(result[&quot;elimination&quot;], ensure_ascii=False, indent=2))
+    evaluations = &quot;&quot;
+    if &quot;evaluation&quot; in result:
+        evaluations = &quot;&lt;h2&gt;留出集评估&lt;/h2&gt;&quot;
+        for name, metrics in result[&quot;evaluation&quot;].items():
+            size = metrics.get(&quot;size&quot;)
+            details = f&#x27; · {size[&quot;nodes&quot;]} 节点 / {size[&quot;leaves&quot;]} 叶 / 深度 {size[&quot;depth&quot;]}&#x27; if size else &quot;&quot;
+            evaluations += f&#x27;&lt;h3&gt;{escape(name)} · 准确率 {metrics[&quot;accuracy&quot;]:.2%}{details}&lt;/h3&gt;{matrix_table(metrics[&quot;matrix&quot;])}&#x27;
+    return f&quot;&quot;&quot;&lt;!doctype html&gt;&lt;html lang=&quot;zh-CN&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;title&gt;Python 知识表达实验报告&lt;/title&gt;
+&lt;style&gt;
+body{{font:16px/1.7 system-ui;max-width:840px;margin:32px auto;padding:0 18px;color:#172236}}
+section{{background:#f6f7fc;border:1px solid #dee4f1;border-radius:12px;padding:16px;margin:18px 0;overflow:auto}}
+meter{{display:block;width:100%;height:16px}}
+pre{{max-height:20rem;overflow:auto}} summary{{cursor:pointer}} table{{border-collapse:collapse}}
+td,th{{padding:6px 10px;border:1px solid #dee4f1;text-align:left}}
+&lt;/style&gt;
+&lt;h1&gt;Python 知识表达实验&lt;/h1&gt;&lt;p&gt;{NOTICE}&lt;/p&gt;
+&lt;p&gt;病例 {escape(result[&quot;case&quot;])} · 测试标签 {escape(labels[result[&quot;gold&quot;]])}&lt;/p&gt;
+&lt;p&gt;输入证据 · {evidence or &quot;无&quot;}&lt;/p&gt;
+&lt;section&gt;&lt;h2&gt;贝叶斯网络后验分布&lt;/h2&gt;{bars}
+&lt;p&gt;归一化分母 Z = {result[&quot;normalizer&quot;]:.5g}&lt;/p&gt;
+&lt;details&gt;&lt;summary&gt;展开消元顺序和中间因子&lt;/summary&gt;&lt;pre&gt;{trace}&lt;/pre&gt;&lt;/details&gt;&lt;/section&gt;
+&lt;section&gt;&lt;h2&gt;决策树判定路径&lt;/h2&gt;&lt;ol&gt;{path or &quot;&lt;li&gt;根节点直接给出分类&lt;/li&gt;&quot;}&lt;/ol&gt;
+&lt;p&gt;预测 · {escape(labels[prediction[&quot;label&quot;]])}。节点类别分布 · {distribution}。&lt;/p&gt;
+&lt;details&gt;&lt;summary&gt;展开 IF–THEN 规则与覆盖样本数&lt;/summary&gt;&lt;ul&gt;{rule_list}&lt;/ul&gt;&lt;/details&gt;&lt;/section&gt;
+&lt;section&gt;{evaluations or &quot;&lt;p&gt;运行时加上 --evaluate，即可生成测试集准确率和混淆矩阵。&lt;/p&gt;&quot;}&lt;/section&gt;
+&lt;/html&gt;&quot;&quot;&quot;
+
+
+# STEP entry
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&quot;--case&quot;, type=int, default=156, help=&quot;测试集本地行号&quot;)
+    parser.add_argument(&quot;--depth&quot;, type=int, default=4, help=&quot;树的最大深度&quot;)
+    parser.add_argument(&quot;--min-leaf&quot;, type=int, default=8, help=&quot;最小叶样本数&quot;)
+    parser.add_argument(&quot;--hide&quot;, nargs=&quot;+&quot;, default=[], metavar=&quot;FEATURE&quot;, help=&quot;将指定特征设为未观测，例如 E_123&quot;)
+    parser.add_argument(&quot;--evaluate&quot;, action=&quot;store_true&quot;, help=&quot;运行 1000 例留出集评估&quot;)
+    parser.add_argument(&quot;--html&quot;, type=Path, help=&quot;输出可离线打开的 HTML 报告&quot;)
+    # argparse 按上面的类型定义读参数，同时提供 --help。
+    args = parser.parse_args()
+
+    train, test, binary_features, labels = load_dataset()
+    all_features = dict(binary_features, age=&quot;年龄段&quot;, sex=&quot;性别&quot;)
+    if not 0 &lt;= args.case &lt; len(test):
+        parser.error(f&quot;病例行号须为 0–{len(test) - 1}&quot;)
+    unknown_keys = set(args.hide) - all_features.keys()
+    if unknown_keys:
+        parser.error(&quot;未知特征：&quot; + &quot;、&quot;.join(sorted(unknown_keys)))
+    if args.depth &lt; 0 or args.min_leaf &lt; 1:
+        parser.error(&quot;深度至少为 0，最小叶样本数至少为 1&quot;)
+
+    # 只用 train 估计 CPT 和建树。贝叶斯网络用 16 个二值证据，
+    # 决策树还可用年龄分组和性别。
+    network = estimate_network(train, binary_features, labels)
+    tree = build_tree(train, all_features, args.depth, args.min_leaf)
+    case = test[args.case]
+    # --hide 用于模拟未观测，删除相应键。
+    # 保留其余实际观测值，包括表示“否”的 0。
+    evidence = {key: value for key, value in case[&quot;x&quot;].items() if key not in args.hide}
+
+    def bayes_prediction(x):
+        binary_evidence = {key: x[key] for key in binary_features if key in x}
+        return infer(network, &quot;Disease&quot;, binary_evidence)
+
+    posterior, normalizer, trace = bayes_prediction(evidence)
+    result = {
+        &quot;notice&quot;: NOTICE, &quot;case&quot;: case[&quot;id&quot;], &quot;gold&quot;: case[&quot;label&quot;], &quot;evidence&quot;: evidence,
+        &quot;posterior&quot;: posterior, &quot;normalizer&quot;: normalizer, &quot;elimination&quot;: trace,
+        &quot;prediction&quot;: predict(tree, evidence), &quot;tree_size&quot;: tree_size(tree), &quot;rules&quot;: rules(tree),
+    }
+    # 评估使用完整 test，展示病例的 --hide 设置不影响这些样本。
+    # 对照树只取消预剪枝限制，仍在类别纯净或没有正增益时停止。
+    if args.evaluate:
+        baseline = build_tree(train, all_features, max_depth=None, min_leaf=1)
+        # posterior 已按概率降序排列。[0][0][0] 依次取推理结果的
+        # 后验列表、该列表第一项 (标签, 概率)，最后取标签。
+        result[&quot;evaluation&quot;] = {
+            &quot;贝叶斯网络&quot;: evaluate(test, labels, lambda x: bayes_prediction(x)[0][0][0]),
+            &quot;预剪枝决策树&quot;: dict(evaluate(test, labels, lambda x: predict(tree, x)[&quot;label&quot;]), size=tree_size(tree)),
+            &quot;未设预剪枝限制&quot;: dict(evaluate(test, labels, lambda x: predict(baseline, x)[&quot;label&quot;]), size=tree_size(baseline)),
+        }
+    # 同一结果可写成可视化网页，也会输出 JSON 供核对或后续分析。
+    if args.html:
+        args.html.write_text(render_report(result, all_features, labels), encoding=&quot;utf-8&quot;)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+# 直接执行 run.py 才启动实验。从别的文件导入函数时不会处理命令行。
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+<h3>运行并检查自己的项目</h3>
+<p>确认终端位于 <code>my-knowledge-lab</code> 根目录。依次运行下列命令，并打开生成的三份网页。</p>
+<div class="code-caption">从空目录跟写完成后的运行命令</div><pre tabindex="0"><code>python3 python-lab/run.py --case 156 --html report.html
+python3 python-lab/run.py --case 156 --hide E_123 --html missing.html
+python3 python-lab/run.py --case 156 --evaluate --html evaluation.html</code></pre>
+<ul><li>完整病例 <code>test-156</code> 的决策树预测为上呼吸道感染，路径从 COPD 史为“否”开始。</li>
+<li>隐藏 <code>E_123</code> 后，贝叶斯报告会出现一次变量消元。决策树在根节点出现未知值回退。</li>
+<li>默认参数下，预剪枝树有 17 个节点、9 个叶子，测试准确率 85.8%。贝叶斯网络为 97.8%，未设预剪枝限制的树为 96.5%。</li></ul>
+<p>试着在固定病例和同一测试集下增加 <code>--depth 2</code>，比较树规模和错分。用训练集另划验证集来选择参数，最终指标使用留出测试集。</p></section>
+<footer>本实验仅用于教学，不构成医疗建议或临床决策依据。</footer>
+</main></div></body></html>

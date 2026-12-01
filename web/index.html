@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DxLab · 疾病诊断知识表达系统</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">Dx</span><span>知识表达实验室 <small> / 疾病诊断系统</small></span></div>
+  <nav>
+    <a href="https://relumeow.top/AIIntroduceCourse/ch4-kr/tutorial.html" target="_blank" rel="noopener">教程</a>
+    <a href="https://relumeow.top/AIIntroduceCourse/ch4-kr/playground.html" target="_blank" rel="noopener">原版工作台</a>
+    <span class="pill">本地计算 · 无需 API</span>
+  </nav>
+</header>
+
+<main class="page">
+  <section class="hero">
+    <div>
+      <p class="eyebrow">KNOWLEDGE REPRESENTATION / LAB 03</p>
+      <h1>每一个诊断结论，都给出推理过程。</h1>
+      <p class="lede">同一份病例，用贝叶斯网络计算后验概率，用 ID3 决策树走一条可解释的判断路径。证据填“不知道”时，两种模型会表现出完全不同的处理方式。</p>
+    </div>
+    <div class="hero-tags"><span>4,000 训练病例</span><span>1,000 留出病例</span><span>5 类呼吸道疾病</span></div>
+  </section>
+
+  <div class="grid">
+    <aside class="card input-card">
+      <div class="card-head"><div><p class="eyebrow">INPUT</p><h2>病例与证据</h2></div><span id="case-id" class="muted">未加载</span></div>
+      <div class="case-picker">
+        <label>测试集行号 <input id="case-index" type="number" min="0" max="999" value="156"></label>
+        <button id="load-case" class="btn primary">加载病例</button>
+      </div>
+      <div class="quick-cases"><button data-case="156">test-156</button><button data-case="42">test-42</button><button data-case="777">test-777</button><button data-case="0">test-0</button></div>
+      <div class="subsection"><h3>症状与风险因素 <span class="muted" id="ev-count">0/16 已观测</span></h3><div id="evidence"></div></div>
+      <div class="demographics"><label>年龄 <input id="age" type="number" min="0" max="110" value="40"></label><label>性别 <select id="sex"><option>男</option><option>女</option><option value="">未知</option></select></label></div>
+      <div class="row-buttons"><button id="blank" class="btn ghost">全部设为不知道</button><button id="predict" class="btn accent">运行诊断 →</button></div>
+      <details class="config"><summary>模型参数（决策树预剪枝）</summary>
+        <label>最大深度 <output id="depth-out">4</output><input id="depth" type="range" min="1" max="8" value="4"></label>
+        <label>最小叶样本数 <output id="leaf-out">8</output><input id="leaf" type="range" min="1" max="40" value="8"></label>
+        <p class="muted">修改后重新点击“运行诊断”。</p>
+      </details>
+    </aside>
+
+    <section class="center">
+      <div class="card">
+        <div class="card-head"><div><p class="eyebrow">BAYESIAN NETWORK</p><h2>证据如何改变后验</h2></div><span class="badge">变量消元 · 精确推理</span></div>
+        <div id="posterior" class="posterior"><p class="muted">加载病例后显示五类疾病的后验分布。</p></div>
+        <details><summary>查看变量消元轨迹与中间因子</summary><pre id="trace"></pre></details>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><p class="eyebrow">ID3 DECISION TREE</p><h2>沿着树走到结论</h2></div><span class="badge teal">信息增益 · 预剪枝</span></div>
+        <div id="tree-path" class="tree-path"><p class="muted">等待诊断结果。</p></div>
+        <div id="tree-detail" class="detail-line"></div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="card result">
+        <p class="eyebrow">OUTPUT</p><h2>本次诊断</h2>
+        <div id="verdict" class="verdict"><span class="muted">尚未运行</span></div>
+        <div id="compare" class="compare"></div>
+        <p id="gold" class="muted"></p>
+        <p class="disclaimer">仅用于教学，不构成医疗建议或临床决策依据。</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><p class="eyebrow">EVALUATION</p><h2>留出集评估</h2></div><button id="evaluate" class="btn secondary">运行 1,000 例</button></div>
+        <div id="evaluation" class="evaluation"><p class="muted">点击按钮，在测试集上比较三种模型。</p></div>
+      </div>
+    </aside>
+  </div>
+  <footer>数据集：DDXPlus 教学子集（五种疾病 / 16 个二值证据 / 年龄性别）· 贝叶斯网络采用给定星形结构与条件独立假设 · 决策树为 ID3 + 预剪枝。</footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
