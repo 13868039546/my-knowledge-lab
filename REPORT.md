@@ -8,7 +8,7 @@
 | 教程 | <https://relumeow.top/AIIntroduceCourse/ch4-kr/tutorial.html> |
 | Playground | <https://relumeow.top/AIIntroduceCourse/ch4-kr/playground.html> |
 | **GitHub 仓库** | **<https://github.com/13868039546/my-knowledge-lab>** |
-| 本地项目 | `my-knowledge-lab/`，已初始化 Git，尚未推送远程 |
+| 本地项目 | `my-knowledge-lab/`，已推送到 GitHub `main` 分支（提交 `1c4fb11`） |
 
 > 本系统仅用于教学，不构成医疗建议或临床决策依据。类别后验以本教学子集与模型假设为条件；叶节点比例是训练集频率，不是临床确诊概率。
 
@@ -161,7 +161,11 @@ py -3 python-lab/server.py   # 然后访问 http://127.0.0.1:8765/
 
 把两个模型放进同一个交互界面后，同一个病例可以并排比较：概率模型给出排序与置信度，树模型给出一条清晰的判断链。AI 工具在本次实验中主要用于解释教程概念、排查评估索引错误和生成截图脚本，但核心算法、数据解码与页面结构都按教程从零实现并逐项验证。最后把代码、截图和报告整理成可上传的仓库，也让我熟悉了从实验到可复现交付的完整流程。
 
-## 9. 上传 GitHub（提交前请执行）
+## 9. GitHub 仓库与推送记录
+
+项目已推送至 <https://github.com/13868039546/my-knowledge-lab>，分支 `main`，提交 `1c4fb11`（`feat: bayesian network and ID3 disease diagnosis lab`），共 29 个文件。仓库可直接查看源码、截图与本报告。
+
+如需在另一台机器重新上传，可执行：
 
 ```bash
 cd my-knowledge-lab
@@ -173,4 +177,4 @@ git remote add origin https://github.com/13868039546/my-knowledge-lab.git
 git push -u origin main
 ```
 
-先在 GitHub 上创建同名空仓库 `my-knowledge-lab`，再执行上述命令。若仓库名不同，请同步修改 `git remote add origin` 中的地址以及第 1 节表格中的仓库链接。
+若已配置过 `origin`，把 `git remote add origin` 改成 `git remote set-url origin ...`。若仓库名不同，请同步修改命令地址与第 1 节表格中的仓库链接。
